@@ -1,0 +1,34 @@
+# General
+.DS_Store
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.db
+*.log
+*.pkl
+*.egg-info/
+*.egg
+.vscode/
+.idea/
+backend/.venv/
+venv/
+
+# Node / Next.js
+node_modules/
+**/node_modules/
+.next/
+out/
+dist/
+npm-debug.log*
+
+# Build output
+ui2/.next/
+ui2/out/
+ui2/node_modules/
+
+# System
+*.swp
