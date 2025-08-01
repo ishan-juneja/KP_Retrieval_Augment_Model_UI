@@ -85,6 +85,63 @@ class QueryAnalysisResultCreate(QueryAnalysisResultBase):
     pass
 
 
+# ==================== Analytics Dashboard Schemas ====================
+
+class DashboardKPIs(BaseModel):
+    """Schema for dashboard Key Performance Indicators"""
+    total_queries: int = Field(..., description="Total number of queries")
+    avg_top_score: float = Field(..., description="Average top score")
+    avg_answer_score: float = Field(..., description="Average answer score")
+    resolved_percentage: float = Field(..., description="Percentage of resolved queries")
+    avg_processing_time_ms: int = Field(..., description="Average processing time in milliseconds")
+    total_tokens_used: int = Field(..., description="Total tokens used")
+    threshold_met_percentage: float = Field(..., description="Percentage of queries meeting threshold")
+    answer_provided_percentage: float = Field(..., description="Percentage of queries with answers provided")
+    period_comparison: Optional[Dict[str, float]] = Field(None, description="Period comparison data")
+
+
+class ScoreDistribution(BaseModel):
+    """Schema for score distribution data"""
+    score_range: str = Field(..., description="Score range (e.g., '0.0-0.2')")
+    count: int = Field(..., description="Number of queries in this range")
+    percentage: float = Field(..., description="Percentage of total queries")
+
+
+class DiagnosisDistribution(BaseModel):
+    """Schema for diagnosis distribution data"""
+    diagnosis: QueryDiagnosis = Field(..., description="Query diagnosis")
+    count: int = Field(..., description="Number of queries with this diagnosis")
+    percentage: float = Field(..., description="Percentage of total queries")
+    color: str = Field(..., description="Color for visualization")
+
+
+class TimeSeriesData(BaseModel):
+    """Schema for time series data"""
+    date: str = Field(..., description="Date in ISO format")
+    query_count: int = Field(..., description="Number of queries on this date")
+    avg_top_score: float = Field(..., description="Average top score on this date")
+    avg_answer_score: float = Field(..., description="Average answer score on this date")
+    resolved_count: int = Field(..., description="Number of resolved queries on this date")
+
+
+class ArticlePerformanceData(BaseModel):
+    """Schema for article performance data"""
+    article_id: str = Field(..., description="Article ID")
+    article_title: str = Field(..., description="Article title")
+    query_count: int = Field(..., description="Number of queries for this article")
+    avg_top_score: float = Field(..., description="Average top score for this article")
+    avg_answer_score: float = Field(..., description="Average answer score for this article")
+    resolved_rate: float = Field(..., description="Resolution rate for this article")
+
+
+class ChartData(BaseModel):
+    """Schema for chart data"""
+    score_distribution: List[ScoreDistribution] = Field(..., description="Score distribution data")
+    diagnosis_distribution: List[DiagnosisDistribution] = Field(..., description="Diagnosis distribution data")
+    time_series: List[TimeSeriesData] = Field(..., description="Time series data")
+    article_performance: List[ArticlePerformanceData] = Field(..., description="Article performance data")
+
+
 # ==================== Chat Schemas ====================
 
 class ChatMessageBase(BaseModel):
@@ -229,6 +286,22 @@ class BatchJob(BatchJobBase):
     completed_at: Optional[datetime] = Field(None, description="Completion timestamp")
     progress_percentage: Optional[float] = Field(None, description="Progress percentage")
 
+    class Config:
+        orm_mode = True
+
+class BatchJobOut(BaseModel):
+    id: str
+    filename: str
+    original_filename: str
+    file_size: int
+    status: str
+    total_queries: int
+    processed_queries: int
+    started_at: datetime
+
+    class Config:
+        from_attributes = True  # This replaces `orm_mode = True` in Pydantic v2
+
 
 class BatchSummary(BaseModel):
     """Schema for batch processing summary"""
@@ -262,12 +335,19 @@ class ArticleBase(BaseModel):
 
 
 class Article(ArticleBase):
-    """Complete schema for articles"""
+    """Complete schema for articles with enhanced data analysis fields"""
+    content: Optional[str] = Field("", description="Generated content from queries and answers")
     last_embedded_at: Optional[datetime] = Field(None, description="Last embedding timestamp")
     total_queries: int = Field(0, description="Total queries for this article")
-    avg_performance_score: Optional[float] = Field(None, description="Average performance score")
-    created_at: datetime = Field(..., description="Creation timestamp")
-    updated_at: datetime = Field(..., description="Last update timestamp")
+    avg_performance_score: Optional[float] = Field(None, description="Average top score")
+    avg_answer_score: Optional[float] = Field(None, description="Average answer score")
+    resolution_rate: Optional[float] = Field(None, description="Percentage of resolved queries")
+    query_qualities: Optional[List[str]] = Field(None, description="Array of query quality labels")
+    query_diagnoses: Optional[List[str]] = Field(None, description="Array of query diagnosis labels")
+    answer_labels: Optional[List[str]] = Field(None, description="Array of answer labels (YES/PARTIAL/NO)")
+    sample_queries: Optional[List[str]] = Field(None, description="Array of sample queries")
+    created_at: Optional[datetime] = Field(None, description="Creation timestamp")
+    updated_at: Optional[datetime] = Field(None, description="Last update timestamp")
 
 
 class ArticleInsights(BaseModel):

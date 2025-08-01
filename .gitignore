@@ -2,6 +2,9 @@
 .DS_Store
 .env
 *.env
+.env.local
+.env.development
+.env.production
 
 # Python
 __pycache__/
@@ -32,3 +35,52 @@ ui2/node_modules/
 
 # System
 *.swp
+
+# Data files (sensitive - contains real Kaiser Permanente data)
+*.csv
+**/*.csv
+query_analysis_results.csv
+articles_export_cleaned.csv
+articles_export_cleaned copy.csv
+query_test.csv
+test_queries.csv
+*.xlsx
+*.xls
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+
+# Database files
+*.sqlite
+*.db
+*.sql
+
+# Logs
+logs/
+*.log
+
+# API Keys and Secrets
+secrets/
+secrets.json
+config.json
+credentials.json
+
+# Pinecone and OpenAI specific
+pinecone_config.json
+openai_config.json
+
+# Generated files
+generated_queries.csv
+master_knowledge_base_*.csv
+query_analysis_export_*.csv
+diagnostics_*.csv
+chat_session_*.csv
+
+# OS generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/

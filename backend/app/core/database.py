@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import create_engine
+from pydantic import BaseModel
 import asyncio
 from typing import AsyncGenerator
 
@@ -198,6 +199,15 @@ async def test_db_connection():
     except Exception as e:
         print(f"❌ Database connection error: {e}")
         return False
+
+class BatchJobOut(BaseModel):
+    id: int
+    name: str
+    status: str
+
+    class Config:
+        from_attributes = True  # replaces orm_mode in Pydantic v2
+
 
 
 if __name__ == "__main__":

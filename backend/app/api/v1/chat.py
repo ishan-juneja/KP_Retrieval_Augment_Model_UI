@@ -125,13 +125,16 @@ async def process_chat_query(
         )
         
         # Process query through RAG pipeline
-        answer, context = await rag_pipeline.process_single_query(
+        answer, context, matches = await rag_pipeline.process_single_query(
             query=request.query,
             chat_history=request.chat_history,
             top_k=request.top_k,
             namespace=request.namespace,
             model=request.model
         )
+
+        # Derive top score if matches present
+        top_score_val = matches[0]["score"] if matches else None
         
         # Create user message
         user_message = DBChatMessage(
@@ -148,7 +151,7 @@ async def process_chat_query(
             role="assistant",
             content=answer,
             retrieval_context=context[:10000] if context else None,  # Truncate long context
-            context_score=None,  # Will be populated by background analysis
+            context_score=top_score_val,
             tokens_used=None     # Will be populated by background analysis
         )
         
@@ -175,7 +178,8 @@ async def process_chat_query(
             session_id=str(session.id),
             message_id=str(assistant_message.id),
             namespace=request.namespace,
-            top_k=request.top_k
+            top_k=request.top_k,
+            matches=matches
         )
         
         # Return immediate response
@@ -200,7 +204,8 @@ async def run_comprehensive_analysis(
     session_id: str,
     message_id: str,
     namespace: str,
-    top_k: int
+    top_k: int,
+    matches: list
 ):
     """
     Run comprehensive query analysis in the background
@@ -225,11 +230,23 @@ async def run_comprehensive_analysis(
             answer=answer
         )
         
-        # For now, use simplified scoring
-        # In a full implementation, we'd extract these from the RAG pipeline
-        top_score = 0.8  # Placeholder - would come from actual retrieval
-        avg_score = 0.7  # Placeholder
-        retrieved_segments = []  # Would be populated from actual retrieval
+        # Extract retrieval info from matches returned by Pinecone
+        top_score = matches[0]['score'] if matches else 0.0
+        avg_score = (sum(m['score'] for m in matches) / len(matches)) if matches else 0.0
+
+        retrieved_segments = [
+            {
+                'segment': m['metadata'].get('segment', ''),
+                'score': m['score'],
+                'article_id': m['metadata'].get('article_id'),
+                'chunk_index': m['metadata'].get('chunk_index')
+            }
+            for m in matches
+        ]
+
+        retrieved_article_ids = list({m['metadata'].get('article_id') for m in matches}) if matches else []
+
+        top_match_metadata = matches[0]['metadata'] if matches else {}
         
         # Diagnose query issues
         diagnosis = await rag_pipeline.diagnose_query_issues(
@@ -245,7 +262,7 @@ async def run_comprehensive_analysis(
         kb_recommendation = await rag_pipeline.generate_knowledge_base_recommendation(
             query=query,
             answer=answer,
-            top_match_metadata={},  # Would be populated from actual retrieval
+            top_match_metadata=top_match_metadata,
             namespace=namespace
         )
         
@@ -258,11 +275,11 @@ async def run_comprehensive_analysis(
                 user_query=query,
                 top_score=top_score,
                 avg_score=avg_score,
-                top_match_article_id=None,  # Would be populated from retrieval
-                top_match_segment_type=None,
-                retrieved_segments=[],  # Would be populated from retrieval
-                retrieved_article_ids=[],
-                matched_score_threshold=top_score > 0.75,
+                top_match_article_id=top_match_metadata.get('article_id') if matches else None,
+                top_match_segment_type=top_match_metadata.get('segment') if matches else None,
+                retrieved_segments=retrieved_segments,
+                retrieved_article_ids=retrieved_article_ids,
+                matched_score_threshold=top_score > 0.75 if matches else None,
                 answer_provided=len(answer) > 10,
                 llm_answer=answer,
                 query_quality=query_quality,
@@ -329,6 +346,38 @@ async def list_chat_sessions(
     except Exception as e:
         logger.error(f"Error listing chat sessions: {e}")
         raise HTTPException(status_code=500, detail="Failed to list sessions")
+
+
+# ---- NEW ENDPOINT: Get single session ----
+
+@router.get("/sessions/{session_id}", response_model=ChatSession)
+async def get_chat_session(
+    session_id: str,
+    db: AsyncSession = Depends(get_db)
+):
+    """Return metadata for a single chat session."""
+    try:
+        result = await db.execute(
+            select(DBChatSession).where(DBChatSession.id == session_id)
+        )
+        session = result.scalar_one_or_none()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        return ChatSession(
+            id=str(session.id),
+            session_name=session.session_name,
+            user_id=session.user_id,
+            message_count=session.message_count or 0,
+            created_at=session.created_at,
+            updated_at=session.updated_at
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error fetching session {session_id}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to fetch session")
 
 
 @router.post("/sessions", response_model=ChatSession)

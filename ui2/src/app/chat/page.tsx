@@ -24,17 +24,20 @@ import {
   Settings,
   Download,
   Filter,
-  Search
+  Search,
+  RefreshCw
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 
 import { chatApi } from '@/lib/api'
+import { batchApi } from '@/lib/api'
 import { 
   ChatRequest, 
   ChatResponse, 
   ChatSession, 
   ChatMessage,
-  QueryAnalysisResult 
+  QueryAnalysisResult,
+  BatchJob
 } from '@/types'
 import { cn, formatRelativeTime, getDiagnosisColor } from '@/lib/utils'
 
@@ -84,9 +87,14 @@ export default function ChatPage() {
     }
   }, [activeTab])
 
-  // Initialize chat session on mount
+  // Initialise chat session on mount – reuse existing one if saved
   useEffect(() => {
-    initializeChatSession()
+    const storedId = typeof window !== 'undefined' ? localStorage.getItem('kp_chat_session_id') : null
+    if (storedId) {
+      resumeExistingSession(storedId)
+    } else {
+      initializeChatSession()
+    }
   }, [])
 
   /**
@@ -98,6 +106,10 @@ export default function ChatPage() {
       
       // Create a new session
       const session = await chatApi.createSession()
+      // Persist id so browser refresh keeps state
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('kp_chat_session_id', session.id)
+      }
       
       setChatState(prev => ({
         ...prev,
@@ -111,6 +123,35 @@ export default function ChatPage() {
         error: 'Failed to initialize chat session',
         isLoading: false
       }))
+    }
+  }
+
+  /**
+   * Resume a previously-saved session id (after page refresh)
+   */
+  const resumeExistingSession = async (sessionId: string) => {
+    try {
+      setChatState(prev => ({ ...prev, isLoading: true, error: null }))
+
+      // Load session meta directly
+      const [session, messages] = await Promise.all([
+        chatApi.getSession(sessionId),
+        chatApi.getSessionMessages(sessionId)
+      ])
+
+      setChatState(prev => ({
+        ...prev,
+        currentSession: session,
+        messages: messages as ChatMessage[],
+        isLoading: false,
+        queryAnalysis: prev.queryAnalysis,
+        error: null
+      }))
+
+      await loadSessionAnalysis(sessionId)
+    } catch (e) {
+      console.error('Failed to resume session', e)
+      initializeChatSession() // fallback to new session
     }
   }
 
@@ -220,6 +261,15 @@ export default function ChatPage() {
               <div className="text-right">
                 <div className="text-hierarchy-caption">Current Session</div>
                 <div className="font-medium text-primary">{chatState.currentSession.session_name}</div>
+                <button
+                  onClick={() => {
+                    localStorage.removeItem('kp_chat_session_id')
+                    initializeChatSession()
+                  }}
+                  className="mt-1 text-xs text-secondary underline"
+                >
+                  New Chat
+                </button>
               </div>
             )}
           </div>
@@ -451,7 +501,7 @@ function QueryHistoryTab({
                   <h4 className="font-medium text-text-primary mb-2">{result.user_query}</h4>
                   <div className="flex items-center gap-4 text-sm">
                     <span className="text-text-secondary">
-                      Score: {result.top_score?.toFixed(3) || 'N/A'}
+                      Retrieval: {result.top_score?.toFixed(3) || 'N/A'} | Answer: {result.answer_score?.toFixed(2) || 'N/A'}
                     </span>
                     <span className={cn("px-2 py-1 rounded-full text-xs font-medium", getDiagnosisColor(result.query_diagnosis || 'uncertain'))}>
                       {result.query_diagnosis?.replace('_', ' ').toUpperCase() || 'UNKNOWN'}
@@ -491,36 +541,205 @@ function QueryHistoryTab({
  * Batch Processing Tab Component (Stub)
  */
 function BatchProcessingTab() {
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [jobs, setJobs] = useState<BatchJob[]>([])
+
+  const refreshJobs = async () => {
+    const list = await batchApi.listJobs()
+    setJobs(list)
+  }
+
+  useEffect(() => {
+    refreshJobs()
+    const id = setInterval(refreshJobs, 5000)
+    return () => clearInterval(id)
+  }, [])
+
+  const handleUpload = async () => {
+    if (!selectedFile) return
+    setUploading(true)
+    const reader = new FileReader()
+    reader.onload = async (e) => {
+      const base64 = (e.target?.result as string).split(',')[1]
+      try {
+        await batchApi.uploadFile(selectedFile.name, base64)
+        setSelectedFile(null)
+        await refreshJobs()
+      } catch (err) {
+        alert('Upload failed')
+      } finally {
+        setUploading(false)
+      }
+    }
+    reader.readAsDataURL(selectedFile)
+  }
+
   return (
     <div>
       <h3 className="text-hierarchy-h3 mb-6">Batch Processing</h3>
-      <div className="card-base text-center py-12">
-        <Upload className="h-12 w-12 mx-auto mb-4 text-gray-400" />
-        <p className="text-hierarchy-body text-text-secondary">Batch processing functionality</p>
-        <p className="text-hierarchy-caption mt-2">Upload CSV files to process multiple queries at once</p>
-        <button className="mt-4 px-6 py-2 bg-secondary text-white rounded-lg hover:bg-primary transition-colors">
-          Coming Soon
-        </button>
+
+      <div className="card-base p-6 mb-8">
+        <div className="flex items-center gap-4">
+          <input
+            type="file"
+            accept=".csv"
+            onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+          />
+          <button
+            disabled={!selectedFile || uploading}
+            onClick={handleUpload}
+            className="px-4 py-2 bg-secondary text-white rounded-lg disabled:opacity-50"
+          >
+            {uploading ? 'Uploading…' : 'Upload'}
+          </button>
+        </div>
+      </div>
+
+      <h4 className="text-hierarchy-body mb-4">Recent Jobs</h4>
+      <div className="space-y-3">
+        {jobs.map(j => (
+          <div key={j.id} className="card-base p-4 flex justify-between">
+            <div>
+              <div className="font-medium">{j.filename}</div>
+              <div className="text-xs text-text-secondary">{j.status}</div>
+            </div>
+            <div className="text-sm">{j.processed_queries}/{j.total_queries}</div>
+          </div>
+        ))}
+        {jobs.length === 0 && <div className="text-text-secondary">No batch jobs yet.</div>}
       </div>
     </div>
   )
 }
 
 /**
- * Diagnostics Tab Component (Stub)
+ * Diagnostics Tab Component
  */
 function DiagnosticsTab() {
+  const [selectedArticleId, setSelectedArticleId] = useState<string>('')
+  const [articles, setArticles] = useState<Array<{id: string, title: string}>>([])
+  const [loadingArticles, setLoadingArticles] = useState(false)
+  const [runningDiagnostics, setRunningDiagnostics] = useState(false)
+  const [diagnosticsResult, setDiagnosticsResult] = useState<any>(null)
+
+  // Load articles for selection
+  useEffect(() => {
+    async function loadArticles() {
+      setLoadingArticles(true)
+      try {
+        const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+        const response = await fetch(`${API_BASE_URL}/api/v1/articles`)
+        if (response.ok) {
+          const articlesData = await response.json()
+          setArticles(articlesData.slice(0, 20)) // Limit to first 20 for dropdown
+        }
+      } catch (error) {
+        console.error('Failed to load articles:', error)
+      } finally {
+        setLoadingArticles(false)
+      }
+    }
+    loadArticles()
+  }, [])
+
+  async function runDiagnostics() {
+    if (!selectedArticleId) return
+    
+    setRunningDiagnostics(true)
+    try {
+      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+      const response = await fetch(`${API_BASE_URL}/api/v1/diagnostics`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          article_id: selectedArticleId
+        })
+      })
+
+      if (response.ok) {
+        const result = await response.json()
+        setDiagnosticsResult(result)
+        alert(`Diagnostics started! Job ID: ${result.id}. Check the Batch Processing tab for results.`)
+      } else {
+        throw new Error('Failed to start diagnostics')
+      }
+    } catch (error) {
+      console.error('Diagnostics failed:', error)
+      alert('Failed to start diagnostics. Please try again.')
+    } finally {
+      setRunningDiagnostics(false)
+    }
+  }
+
   return (
     <div>
       <h3 className="text-hierarchy-h3 mb-6">Article Diagnostics</h3>
-      <div className="card-base text-center py-12">
-        <TestTube className="h-12 w-12 mx-auto mb-4 text-gray-400" />
-        <p className="text-hierarchy-body text-text-secondary">Article diagnostic testing</p>
-        <p className="text-hierarchy-caption mt-2">Generate and run test cases for knowledge articles</p>
-        <button className="mt-4 px-6 py-2 bg-secondary text-white rounded-lg hover:bg-primary transition-colors">
-          Coming Soon
-        </button>
+      
+      <div className="card-base p-6">
+        <div className="mb-6">
+          <label className="block text-hierarchy-body font-medium mb-2">
+            Select Article for Testing
+          </label>
+          <select
+            value={selectedArticleId}
+            onChange={(e) => setSelectedArticleId(e.target.value)}
+            className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+            disabled={loadingArticles}
+          >
+            <option value="">Choose an article...</option>
+            {articles.map(article => (
+              <option key={article.id} value={article.id}>
+                {article.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="mb-6">
+          <button
+            onClick={runDiagnostics}
+            disabled={!selectedArticleId || runningDiagnostics}
+            className="w-full px-6 py-3 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          >
+            {runningDiagnostics ? (
+              <>
+                <RefreshCw className="h-4 w-4 animate-spin" />
+                Running Diagnostics...
+              </>
+            ) : (
+              <>
+                <TestTube className="h-4 w-4" />
+                Run Article Diagnostics
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="text-sm text-text-secondary">
+          <p className="mb-2">What this does:</p>
+          <ul className="list-disc list-inside space-y-1">
+            <li>Generates realistic test queries for the selected article</li>
+            <li>Runs each query through the RAG system</li>
+            <li>Analyzes performance and provides insights</li>
+            <li>Results appear in the Batch Processing tab</li>
+          </ul>
+        </div>
       </div>
+
+      {diagnosticsResult && (
+        <div className="card-base mt-6 p-4">
+          <h4 className="text-hierarchy-body font-medium mb-2">Last Diagnostics Job</h4>
+          <div className="text-sm">
+            <p><strong>Job ID:</strong> {diagnosticsResult.id}</p>
+            <p><strong>Status:</strong> {diagnosticsResult.status}</p>
+            <p><strong>Total Queries:</strong> {diagnosticsResult.total_queries}</p>
+            <p><strong>Started:</strong> {new Date(diagnosticsResult.started_at).toLocaleString()}</p>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

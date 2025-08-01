@@ -13,6 +13,7 @@ from datetime import datetime
 from app.core.database import Base
 
 
+
 class QueryAnalysisResult(Base):
     """
     Model for query analysis results
@@ -136,16 +137,25 @@ class Article(Base):
     
     id = Column(String(255), primary_key=True)  # Article ID from knowledge base
     title = Column(Text, nullable=True)
+    content = Column(Text, nullable=True)  # Generated content from queries and answers
     keywords = Column(Text, nullable=True)
-    functional_area = Column(String(255), nullable=True, index=True)
-    functional_subject = Column(String(255), nullable=True)
+    functional_area = Column(String(255), nullable=True, index=True)  # Primary topic
+    functional_subject = Column(String(255), nullable=True, index=True)  # Subtopic
+    
+    # Performance metrics (computed/aggregated from query analysis)
+    total_queries = Column(Integer, default=0)
+    avg_performance_score = Column(Float, nullable=True)  # Average top_score
+    avg_answer_score = Column(Float, nullable=True)  # Average answer_score
+    resolution_rate = Column(Float, nullable=True)  # Percentage of resolved queries
+    
+    # Query analysis metadata (JSON fields for complex data)
+    query_qualities = Column(JSONB, nullable=True)  # Array of query quality labels
+    query_diagnoses = Column(JSONB, nullable=True)  # Array of query diagnosis labels
+    answer_labels = Column(JSONB, nullable=True)  # Array of answer labels (YES/PARTIAL/NO)
+    sample_queries = Column(JSONB, nullable=True)  # Array of sample queries
     
     # Embedding metadata
     last_embedded_at = Column(DateTime(timezone=True), nullable=True)
-    
-    # Performance metrics (computed/aggregated)
-    total_queries = Column(Integer, default=0)
-    avg_performance_score = Column(Float, nullable=True)
     
     # Metadata
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -155,7 +165,7 @@ class Article(Base):
     metrics = relationship("ArticleMetrics", back_populates="article")
     
     def __repr__(self):
-        return f"<Article(id='{self.id}', title='{self.title[:50]}...')>"
+        return f"<Article(id='{self.id}', title='{self.title}', area='{self.functional_area}')>"
 
 
 class ArticleMetrics(Base):
@@ -315,3 +325,4 @@ Index('idx_chat_messages_session_created', ChatMessage.session_id, ChatMessage.c
 
 # Index for article metrics aggregation
 Index('idx_article_metrics_date_article', ArticleMetrics.date, ArticleMetrics.article_id) 
+

@@ -10,7 +10,8 @@ import {
   QueryAnalysisResult,
   FilterParams,
   PaginatedResponse,
-  APIResponse 
+  APIResponse,
+  BatchJob
 } from '@/types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -98,6 +99,13 @@ export const chatApi = {
   },
 
   /**
+   * Fetch a single chat session by id
+   */
+  async getSession(sessionId: string): Promise<ChatSession> {
+    return apiRequest<ChatSession>(`/api/v1/chat/sessions/${sessionId}`)
+  },
+
+  /**
    * Get query analysis for a session
    */
   async getSessionAnalysis(sessionId: string): Promise<QueryAnalysisResult[]> {
@@ -161,29 +169,24 @@ export const batchApi = {
    * Upload a file for batch processing
    */
   async uploadFile(filename: string, fileContent: string, namespace?: string, topK?: number) {
-    return apiRequest('/api/v1/batch/upload', {
+    const body = {
+      filename,
+      file_content: fileContent, // base64 string
+      namespace: namespace || 'knowledge-articles',
+      top_k: topK || 5,
+    }
+    return apiRequest<BatchJob>("/api/v1/batch/upload", {
       method: 'POST',
-      body: JSON.stringify({
-        filename,
-        file_content: fileContent,
-        namespace,
-        top_k: topK,
-      }),
+      body: JSON.stringify(body),
     })
   },
 
-  /**
-   * List batch jobs
-   */
   async listJobs() {
-    return apiRequest('/api/v1/batch/jobs')
+    return apiRequest<BatchJob[]>("/api/v1/batch/jobs")
   },
 
-  /**
-   * Get batch job status
-   */
   async getJobStatus(jobId: string) {
-    return apiRequest(`/api/v1/batch/jobs/${jobId}/status`)
+    return apiRequest<BatchJob>(`/api/v1/batch/jobs/${jobId}/status`)
   },
 }
 

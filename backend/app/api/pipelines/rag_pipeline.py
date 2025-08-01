@@ -62,7 +62,8 @@ class RAGPipeline:
                     classify_query_quality,
                     diagnose_query,
                     evaluate_answer_quality,
-                    generate_kb_recommendation
+                    generate_kb_recommendation,
+                    generate_test_prompts_from_article
                 )
                 
                 self._rag_chat = rag_chat
@@ -73,6 +74,7 @@ class RAGPipeline:
                 self._diagnose_query = diagnose_query
                 self._evaluate_answer_quality = evaluate_answer_quality
                 self._generate_kb_recommendation = generate_kb_recommendation
+                self._generate_test_prompts_from_article = generate_test_prompts_from_article
                 
                 self._initialized = True
                 logger.info("✅ RAG pipeline initialized successfully")
@@ -160,7 +162,7 @@ class RAGPipeline:
                 )
             )
             
-            # rag_chat returns (answer, context)
+            # rag_chat now returns (answer, context, matches)
             return result
             
         except Exception as e:
@@ -467,6 +469,22 @@ class RAGPipeline:
         except Exception as e:
             logger.error(f"Error in generate_knowledge_base_recommendation: {e}")
             return f"Unable to generate recommendation: {str(e)}"
+
+    async def generate_test_queries_for_article(
+        self,
+        article_text: str,
+        model: str = "gpt-3.5-turbo"
+    ) -> list[str]:
+        """
+        Generate realistic user queries for a given article body using the helper in embedPinecone.
+        """
+        await self._ensure_initialized()
+        loop = asyncio.get_event_loop()
+        queries = await loop.run_in_executor(
+            None,
+            lambda: self._generate_test_prompts_from_article(article_text, model)
+        )
+        return queries
 
 
 # Create global pipeline instance
